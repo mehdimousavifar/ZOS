@@ -143,3 +143,7 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
 }
+
+# Authentication
+
+AUTH_USER_MODEL = "accounts.User"

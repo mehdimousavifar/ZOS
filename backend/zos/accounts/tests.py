@@ -273,6 +273,38 @@ class AuthenticationTests(APITestCase):
         self.assertTrue(
             response.cookies["refresh_token"]["httponly"]
         )
+
+    def test_change_password_with_wrong_current_password(self):
+        self.login()
+
+        old_version = self.user.auth_version
+
+        response = self.client.post(
+            self.change_password_url,
+            {
+                "current_password": "WrongPassword",
+                "new_password": "NewStrongPassword456!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.user.refresh_from_db()
+
+        self.assertTrue(
+            self.user.check_password(self.password)
+        )
+
+        self.assertEqual(
+            self.user.auth_version,
+            old_version,
+        )
+
+
 class UserManagementTests(APITestCase):
 
     def setUp(self):
@@ -502,6 +534,134 @@ class UserManagementTests(APITestCase):
         self.assertEqual(
             users[1]["username"],
             "sales_test",
+        )
+
+    def test_manager_can_reset_user_password(self):
+        self.client.force_authenticate(user=self.manager)
+
+        url = reverse(
+            "accounts:reset-password",
+            kwargs={"pk": self.sales.pk},
+        )
+
+        new_password = "NewTemporaryPassword456!"
+        old_version = self.sales.auth_version
+
+        response = self.client.post(
+            url,
+            {"new_password": new_password},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.sales.refresh_from_db()
+
+        self.assertTrue(
+            self.sales.check_password(new_password)
+        )
+
+        self.assertTrue(self.sales.must_change_password)
+
+        self.assertEqual(
+            self.sales.auth_version,
+            old_version + 1,
+        )
+
+        self.assertTrue(
+            AdminAuditEvent.objects.filter(
+                actor=self.manager,
+                target=self.sales,
+                action=AdminAuditEvent.Action.RESET_PASSWORD,
+            ).exists()
+        )
+
+    def test_manager_cannot_reset_superuser_password(self):
+        admin = User.objects.create_superuser(
+            username="technical_admin",
+            display_name="مدیر فنی",
+            role=Role.MANAGER,
+            password="AdminPassword123!",
+        )
+
+        self.client.force_authenticate(user=self.manager)
+
+        url = reverse(
+            "accounts:reset-password",
+            kwargs={"pk": admin.pk},
+        )
+
+        response = self.client.post(
+            url,
+            {"new_password": "NewTemporaryPassword456!"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        admin.refresh_from_db()
+
+        self.assertTrue(
+            admin.check_password("AdminPassword123!")
+        )
+
+    def test_manager_cannot_delete_user(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.delete(self.sales_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+
+        self.assertTrue(
+            User.objects.filter(pk=self.sales.pk).exists()
+        )
+
+
+    def test_old_token_is_invalid_after_reactivation(self):
+        sales_client = APIClient()
+
+        login_response = sales_client.post(
+            reverse("accounts:login"),
+            {
+                "username": self.sales.username,
+                "password": "TestPassword123!",
+            },
+            format="json",
+        )
+
+        self.assertEqual(login_response.status_code, 200)
+
+        self.client.force_authenticate(user=self.manager)
+
+        disable_response = self.client.patch(
+            self.sales_url,
+            {"is_active": False},
+            format="json",
+        )
+
+        self.assertEqual(disable_response.status_code, 200)
+
+        enable_response = self.client.patch(
+            self.sales_url,
+            {"is_active": True},
+            format="json",
+        )
+
+        self.assertEqual(enable_response.status_code, 200)
+
+        response = sales_client.get(
+            reverse("accounts:me")
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
         )
 
 

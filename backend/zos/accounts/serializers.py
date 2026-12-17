@@ -3,6 +3,8 @@ from rest_framework import serializers
 from .models import User
 from django.contrib.auth import authenticate
 
+from django.contrib.auth.hashers import check_password
+from django.contrib.auth.password_validation import validate_password
 class UserSerializer(serializers.ModelSerializer):
     role_display = serializers.CharField(
         source="get_role_display",
@@ -47,3 +49,40 @@ class LoginSerializer(serializers.Serializer):
             )
 
         return {"user": user}
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    current_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+    new_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+    def validate_current_password(self, value):
+        user = self.context["request"].user
+
+        if not check_password(value, user.password):
+            raise serializers.ValidationError(
+                "رمز عبور فعلی صحیح نیست."
+            )
+
+        return value
+
+    def validate_new_password(self, value):
+        user = self.context["request"].user
+
+        validate_password(value, user)
+
+        return value
+
+    def validate(self, attrs):
+        if attrs["current_password"] == attrs["new_password"]:
+            raise serializers.ValidationError({
+                "new_password": "رمز عبور جدید باید با رمز فعلی متفاوت باشد."
+            })
+
+        return attrs

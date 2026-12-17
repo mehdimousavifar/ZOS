@@ -147,3 +147,45 @@ def revoke_auth_session(raw_refresh, raw_access):
         )
 
         return
+
+
+@transaction.atomic
+def change_password(user, new_password, session_id):
+    current_user = User.objects.select_for_update().get(
+        pk=user.pk,
+    )
+
+    if (
+        not current_user.is_active
+        or current_user.auth_version != user.auth_version
+        or current_user.password != user.password
+    ):
+        raise AuthenticationFailed("لطفاً دوباره وارد حساب شوید.")
+
+    session = AuthSession.objects.select_for_update().filter(
+        id=session_id,
+        user=current_user,
+        revoked_at__isnull=True,
+        expires_at__gt=django_timezone.now(),
+    ).first()
+
+    if session is None:
+        raise AuthenticationFailed("نشست شما معتبر نیست.")
+
+    current_user.set_password(new_password)
+    current_user.must_change_password = False
+    current_user.auth_version += 1
+
+    current_user.save(
+        update_fields=[
+            "password",
+            "must_change_password",
+            "auth_version",
+        ]
+    )
+
+    current_user.auth_sessions.filter(
+        revoked_at__isnull=True,
+    ).update(
+        revoked_at=django_timezone.now(),
+    )

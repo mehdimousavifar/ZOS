@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from .cookies import set_auth_cookies
 from .serializers import LoginSerializer, UserSerializer
-from .services import create_auth_session
+from .services import change_password, create_auth_session
 
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed
@@ -20,6 +20,12 @@ from .services import (
     create_auth_session,
     refresh_auth_session,
     revoke_auth_session,
+)
+
+from .serializers import (
+    ChangePasswordSerializer,
+    LoginSerializer,
+    UserSerializer,
 )
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
@@ -134,6 +140,34 @@ class LogoutView(APIView):
         response = Response(
             status=status.HTTP_204_NO_CONTENT,
         )
+
+        clear_auth_cookies(response)
+
+        response["Cache-Control"] = "no-store"
+
+        return response
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+
+        serializer.is_valid(raise_exception=True)
+
+        change_password(
+            user=request.user,
+            new_password=serializer.validated_data["new_password"],
+            session_id=request.auth["session_id"],
+        )
+
+        response = Response({
+            "detail": "رمز عبور با موفقیت تغییر کرد. دوباره وارد شوید."
+        })
 
         clear_auth_cookies(response)
 

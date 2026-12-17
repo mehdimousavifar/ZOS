@@ -134,3 +134,36 @@ class AuthSession(models.Model):
 
     def __str__(self):
         return f"{self.user.id} - {self.id}"
+
+
+class AdminAuditEvent(models.Model):
+
+    class Action(models.TextChoices):
+        CREATE_USER = "create_user", "ایجاد کاربر"
+        UPDATE_USER = "update_user", "ویرایش کاربر"
+        ROLE_CHANGE = "role_change", "تغییر نقش"
+        DISABLE = "disable", "غیرفعال‌سازی"
+        ENABLE = "enable", "فعال‌سازی"
+        RESET_PASSWORD = "reset_password", "بازنشانی رمز عبور"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="performed_admin_actions",
+    )
+
+    target = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="received_admin_actions",
+    )
+
+    action = models.CharField(
+        max_length=30,
+        choices=Action.choices,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.actor_id} - {self.action} - {self.target_id}"

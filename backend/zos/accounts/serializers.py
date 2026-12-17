@@ -86,3 +86,108 @@ class ChangePasswordSerializer(serializers.Serializer):
             })
 
         return attrs
+
+class AdminUserSerializer(serializers.ModelSerializer):
+    role_display = serializers.CharField(
+        source="get_role_display",
+        read_only=True,
+    )
+
+    class Meta:
+        model = User
+
+        fields = (
+            "id",
+            "username",
+            "display_name",
+            "role",
+            "role_display",
+            "is_active",
+            "must_change_password",
+            "date_joined",
+            "last_login",
+        )
+
+        read_only_fields = (
+            "id",
+            "username",
+            "must_change_password",
+            "date_joined",
+            "last_login",
+        )
+
+    def validate(self, attrs):
+        allowed_fields = {"display_name", "role", "is_active"}
+
+        if set(self.initial_data) - allowed_fields:
+            raise serializers.ValidationError(
+                "فقط نام نمایشی، نقش و وضعیت حساب قابل تغییر هستند."
+            )
+
+        if not attrs:
+            raise serializers.ValidationError(
+                "حداقل یک فیلد برای ویرایش ارسال کنید."
+            )
+
+        return attrs
+
+
+
+class CreateUserSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+    class Meta:
+        model = User
+
+        fields = (
+            "id",
+            "username",
+            "display_name",
+            "role",
+            "password",
+        )
+
+        read_only_fields = ("id",)
+
+    def validate(self, attrs):
+        allowed_fields = {
+            "username",
+            "display_name",
+            "role",
+            "password",
+        }
+
+        if set(self.initial_data) - allowed_fields:
+            raise serializers.ValidationError(
+                "فیلد غیرمجاز ارسال شده است."
+            )
+
+        user = User(
+            username=attrs["username"],
+            display_name=attrs["display_name"],
+            role=attrs["role"],
+        )
+
+        validate_password(attrs["password"], user)
+
+        return attrs
+
+    def create(self, validated_data):
+        return User.objects.create_user(**validated_data)
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    new_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+    )
+
+    def validate_new_password(self, value):
+        user = self.context["user"]
+
+        validate_password(value, user)
+
+        return value

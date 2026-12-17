@@ -27,6 +27,31 @@ from .serializers import (
     LoginSerializer,
     UserSerializer,
 )
+
+from .serializers import (
+    AdminUserSerializer,
+    ChangePasswordSerializer,
+    CreateUserSerializer,
+    LoginSerializer,
+    ResetPasswordSerializer,
+    UserSerializer,
+)
+
+from django.shortcuts import get_object_or_404
+from rest_framework import generics
+
+from .models import User
+from .permissions import HasChangedPassword, IsManager
+
+from .user_services import (
+    create_user_by_manager,
+    reset_user_password,
+    update_user_by_manager,
+)
+
+
+
+
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -174,3 +199,77 @@ class ChangePasswordView(APIView):
         response["Cache-Control"] = "no-store"
 
         return response
+
+
+
+class UserListCreateView(generics.ListCreateAPIView):
+    permission_classes = [
+        IsAuthenticated,
+        HasChangedPassword,
+        IsManager,
+    ]
+
+    queryset = User.objects.order_by("-date_joined", "-id")
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return CreateUserSerializer
+
+        return AdminUserSerializer
+
+    def perform_create(self, serializer):
+        create_user_by_manager(
+            actor=self.request.user,
+            serializer=serializer,
+        )
+
+
+
+class UserDetailView(generics.RetrieveUpdateAPIView):
+    permission_classes = [
+        IsAuthenticated,
+        HasChangedPassword,
+        IsManager,
+    ]
+
+    queryset = User.objects.all()
+    serializer_class = AdminUserSerializer
+
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def perform_update(self, serializer):
+        user = update_user_by_manager(
+            actor=self.request.user,
+            user_id=serializer.instance.id,
+            data=serializer.validated_data,
+        )
+
+        serializer.instance = user
+
+
+class ResetPasswordView(APIView):
+    permission_classes = [
+        IsAuthenticated,
+        HasChangedPassword,
+        IsManager,
+    ]
+
+    def post(self, request, pk):
+        user = get_object_or_404(User, pk=pk)
+
+        serializer = ResetPasswordSerializer(
+            data=request.data,
+            context={"user": user},
+        )
+
+        serializer.is_valid(raise_exception=True)
+
+        reset_user_password(
+            actor=request.user,
+            user_id=user.id,
+            new_password=serializer.validated_data["new_password"],
+        )
+
+        return Response({
+            "detail": "رمز عبور کاربر با موفقیت بازنشانی شد."
+        })

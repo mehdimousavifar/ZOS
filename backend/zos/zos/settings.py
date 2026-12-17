@@ -45,9 +45,10 @@ INSTALLED_APPS = [
 
     # Third-party apps
     'rest_framework',
+    'drf_spectacular',
 
     # Local apps
-    "accounts",
+    'accounts',
 ]
 
 MIDDLEWARE = [
@@ -156,6 +157,8 @@ REST_FRAMEWORK = {
     },
 
     "NUM_PROXIES": 0,
+
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
 # Authentication
@@ -180,4 +183,16 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "SIGNING_KEY": os.environ["JWT_SIGNING_KEY"],
     "ALGORITHM": "HS256",
+}
+
+
+# API Documentation
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Zahedan OS API",
+    "DESCRIPTION": "API documentation for Zahedan Aluminum.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_AUTHENTICATION": [],
+    "COMPONENT_SPLIT_REQUEST": True,
 }

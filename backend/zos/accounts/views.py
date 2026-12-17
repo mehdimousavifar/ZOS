@@ -57,12 +57,25 @@ from .user_services import (
 )
 
 
+from drf_spectacular.utils import extend_schema, extend_schema_view
+
+from .schema import (
+    CsrfResponseSerializer,
+    LoginResponseSerializer,
+    MessageResponseSerializer,
+)
+
 
 
 
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
-
+    
+    @extend_schema(
+    tags=["Accounts"],
+    summary="دریافت اطلاعات کاربر جاری",
+    responses={200: UserSerializer},
+    )
     def get(self, request):
         serializer = UserSerializer(request.user)
 
@@ -73,6 +86,12 @@ class CsrfTokenView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+
+    @extend_schema(
+    tags=["Authentication"],
+    summary="دریافت CSRF Token",
+    responses={200: CsrfResponseSerializer},
+    )
     def get(self, request):
         csrf_token = get_token(request)
 
@@ -91,6 +110,19 @@ class LoginView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [LoginThrottle]
 
+
+    @extend_schema(
+    tags=["Authentication"],
+    summary="ورود به سیستم",
+    description="ورود با نام کاربری و رمز عبور و دریافت JWT در Cookie.",
+    request=LoginSerializer,
+    responses={
+        200: LoginResponseSerializer,
+        400: None,
+        403: None,
+        429: None,
+    },
+    )
     def post(self, request):
         serializer = LoginSerializer(
             data=request.data,
@@ -126,6 +158,17 @@ class RefreshView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+
+
+    @extend_schema(
+    tags=["Authentication"],
+    summary="تمدید توکن‌های ورود",
+    request=None,
+    responses={
+        200: MessageResponseSerializer,
+        401: MessageResponseSerializer,
+    },
+    )
     def post(self, request):
         raw_refresh = request.COOKIES.get("refresh_token")
 
@@ -165,6 +208,13 @@ class LogoutView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+
+    @extend_schema(
+    tags=["Authentication"],
+    summary="خروج از سیستم",
+    request=None,
+    responses={204: None},
+    )
     def post(self, request):
         raw_refresh = request.COOKIES.get("refresh_token")
         raw_access = request.COOKIES.get("access_token")
@@ -185,6 +235,16 @@ class LogoutView(APIView):
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
 
+
+
+    @extend_schema(
+    tags=["Authentication"],
+    summary="تغییر رمز عبور",
+    request=ChangePasswordSerializer,
+    responses={
+        200: MessageResponseSerializer,
+    },
+    )
     def post(self, request):
         serializer = ChangePasswordSerializer(
             data=request.data,
@@ -210,7 +270,16 @@ class ChangePasswordView(APIView):
         return response
 
 
-
+@extend_schema_view(
+    get=extend_schema(
+        tags=["User Management"],
+        summary="دریافت لیست کاربران",
+    ),
+    post=extend_schema(
+        tags=["User Management"],
+        summary="ایجاد کاربر جدید",
+    ),
+)
 class UserListCreateView(generics.ListCreateAPIView):
     permission_classes = [
         IsAuthenticated,
@@ -246,7 +315,16 @@ class UserListCreateView(generics.ListCreateAPIView):
         )
 
 
-
+@extend_schema_view(
+    get=extend_schema(
+        tags=["User Management"],
+        summary="دریافت اطلاعات یک کاربر",
+    ),
+    patch=extend_schema(
+        tags=["User Management"],
+        summary="ویرایش اطلاعات کاربر",
+    ),
+)
 class UserDetailView(generics.RetrieveUpdateAPIView):
     permission_classes = [
         IsAuthenticated,
@@ -275,7 +353,16 @@ class ResetPasswordView(APIView):
         HasChangedPassword,
         IsManager,
     ]
-
+    
+    
+    @extend_schema(
+    tags=["User Management"],
+    summary="بازنشانی رمز عبور کاربر",
+    request=ResetPasswordSerializer,
+    responses={
+        200: MessageResponseSerializer,
+    },
+    )
     def post(self, request, pk):
         user = get_object_or_404(User, pk=pk)
 

@@ -1,3 +1,435 @@
-from django.test import TestCase
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.test import APIClient, APITestCase
 
-# Create your tests here.
+from .models import AdminAuditEvent, AuthSession, Role, User
+
+
+class AuthenticationTests(APITestCase):
+
+    def setUp(self):
+        self.password = "TestPassword123!"
+
+        self.user = User.objects.create_user(
+            username="test_sales",
+            display_name="فروشنده آزمایشی",
+            role=Role.SALES,
+            password=self.password,
+            must_change_password=False,
+        )
+
+        self.login_url = reverse("accounts:login")
+        self.logout_url = reverse("accounts:logout")
+        self.refresh_url = reverse("accounts:refresh")
+        self.me_url = reverse("accounts:me")
+        self.change_password_url = reverse("accounts:change-password")
+
+    def test_anonymous_user_cannot_access_me(self):
+        response = self.client.get(self.me_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def login(self):
+        return self.client.post(
+            self.login_url,
+            {
+                "username": self.user.username,
+                "password": self.password,
+            },
+            format="json",
+        )
+    def test_login_success(self):
+        response = self.login()
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertIn("access_token", response.cookies)
+        self.assertIn("refresh_token", response.cookies)
+
+        self.assertNotIn("access", response.data)
+        self.assertNotIn("refresh", response.data)
+
+        self.assertEqual(
+            response.data["user"]["id"],
+            self.user.id,
+        )
+
+        self.assertEqual(
+            AuthSession.objects.count(),
+            1,
+        )
+    def test_login_with_wrong_password(self):
+        response = self.client.post(
+            self.login_url,
+            {
+                "username": self.user.username,
+                "password": "WrongPassword",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertEqual(
+            AuthSession.objects.count(),
+            0,
+        )
+    def test_inactive_user_cannot_login(self):
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+
+        response = self.login()
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.assertFalse(AuthSession.objects.exists())
+    def test_authenticated_user_can_access_me(self):
+        self.login()
+
+        response = self.client.get(self.me_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertEqual(
+            response.data["username"],
+            self.user.username,
+        )
+
+        self.assertNotIn("password", response.data)
+        self.assertNotIn("auth_version", response.data)
+        self.assertNotIn("is_superuser", response.data)
+    def test_refresh_rotates_tokens(self):
+        self.login()
+
+        old_access = self.client.cookies["access_token"].value
+        old_refresh = self.client.cookies["refresh_token"].value
+
+        response = self.client.post(self.refresh_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.assertNotEqual(
+            old_access,
+            response.cookies["access_token"].value,
+        )
+
+        self.assertNotEqual(
+            old_refresh,
+            response.cookies["refresh_token"].value,
+        )
+    def test_old_refresh_token_cannot_be_reused(self):
+        self.login()
+
+        old_refresh = self.client.cookies["refresh_token"].value
+
+        first_response = self.client.post(self.refresh_url)
+
+        self.assertEqual(first_response.status_code, 200)
+
+        self.client.cookies["refresh_token"] = old_refresh
+
+        response = self.client.post(self.refresh_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_logout_revokes_session(self):
+        self.login()
+
+        access_token = self.client.cookies["access_token"].value
+
+        response = self.client.post(self.logout_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        session = AuthSession.objects.get(user=self.user)
+
+        self.assertIsNotNone(session.revoked_at)
+
+        self.client.cookies["access_token"] = access_token
+
+        response = self.client.get(self.me_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_change_password(self):
+        self.login()
+
+        old_version = self.user.auth_version
+        new_password = "NewStrongPassword456!"
+
+        response = self.client.post(
+            self.change_password_url,
+            {
+                "current_password": self.password,
+                "new_password": new_password,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.user.refresh_from_db()
+
+        self.assertTrue(
+            self.user.check_password(new_password)
+        )
+
+        self.assertFalse(
+            self.user.check_password(self.password)
+        )
+
+        self.assertEqual(
+            self.user.auth_version,
+            old_version + 1,
+        )
+
+        self.assertFalse(self.user.must_change_password)
+
+        self.assertFalse(
+            self.user.auth_sessions.filter(
+                revoked_at__isnull=True,
+            ).exists()
+        )
+
+    def test_login_without_csrf_is_rejected(self):
+        client = APIClient(enforce_csrf_checks=True)
+
+        response = client.post(
+            self.login_url,
+            {
+                "username": self.user.username,
+                "password": self.password,
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_login_with_valid_csrf(self):
+        client = APIClient(enforce_csrf_checks=True)
+
+        csrf_response = client.get(
+            reverse("accounts:csrf")
+        )
+
+        csrf_token = csrf_response.data["csrfToken"]
+
+        response = client.post(
+            self.login_url,
+            {
+                "username": self.user.username,
+                "password": self.password,
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertTrue(
+            response.cookies["access_token"]["httponly"]
+        )
+
+        self.assertTrue(
+            response.cookies["refresh_token"]["httponly"]
+        )
+class UserManagementTests(APITestCase):
+
+    def setUp(self):
+        self.manager = User.objects.create_user(
+            username="manager_test",
+            display_name="مدیر آزمایشی",
+            role=Role.MANAGER,
+            password="TestPassword123!",
+            must_change_password=False,
+        )
+
+        self.sales = User.objects.create_user(
+            username="sales_test",
+            display_name="فروشنده آزمایشی",
+            role=Role.SALES,
+            password="TestPassword123!",
+            must_change_password=False,
+        )
+
+        self.users_url = reverse("accounts:user-list")
+
+        self.sales_url = reverse(
+            "accounts:user-detail",
+            kwargs={"pk": self.sales.pk},
+        )
+
+
+
+    def test_manager_can_list_users(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get(self.users_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+    def test_sales_cannot_list_users(self):
+        self.client.force_authenticate(user=self.sales)
+
+        response = self.client.get(self.users_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_manager_can_create_user(self):
+        self.client.force_authenticate(user=self.manager)
+
+        data = {
+            "username": "factory_test",
+            "display_name": "کارشناس کارخانه",
+            "role": Role.FACTORY,
+            "password": "FactoryPassword123!",
+        }
+
+        response = self.client.post(
+            self.users_url,
+            data,
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+
+        user = User.objects.get(username="factory_test")
+
+        self.assertEqual(user.role, Role.FACTORY)
+        self.assertTrue(user.must_change_password)
+        self.assertFalse(user.is_superuser)
+        self.assertFalse(user.is_staff)
+
+        self.assertTrue(
+            user.check_password(data["password"])
+        )
+
+        self.assertNotIn("password", response.data)
+
+    def test_manager_cannot_grant_superuser_access(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.patch(
+            self.sales_url,
+            {"is_superuser": True},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.sales.refresh_from_db()
+
+        self.assertFalse(self.sales.is_superuser)
+
+    def test_last_manager_cannot_be_disabled(self):
+        self.client.force_authenticate(user=self.manager)
+
+        url = reverse(
+            "accounts:user-detail",
+            kwargs={"pk": self.manager.pk},
+        )
+
+        response = self.client.patch(
+            url,
+            {"is_active": False},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.manager.refresh_from_db()
+
+        self.assertTrue(self.manager.is_active)
+
+    def test_manager_with_temporary_password_is_blocked(self):
+        self.manager.must_change_password = True
+
+        self.manager.save(
+            update_fields=["must_change_password"]
+        )
+
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get(self.users_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_role_change_creates_audit_event(self):
+        self.client.force_authenticate(user=self.manager)
+
+        old_version = self.sales.auth_version
+
+        response = self.client.patch(
+            self.sales_url,
+            {"role": Role.FACTORY},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.sales.refresh_from_db()
+
+        self.assertEqual(self.sales.role, Role.FACTORY)
+
+        self.assertEqual(
+            self.sales.auth_version,
+            old_version + 1,
+        )
+
+        self.assertTrue(
+            AdminAuditEvent.objects.filter(
+                actor=self.manager,
+                target=self.sales,
+                action=AdminAuditEvent.Action.ROLE_CHANGE,
+            ).exists()
+        )
+
+    

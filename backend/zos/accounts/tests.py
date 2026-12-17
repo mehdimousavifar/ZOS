@@ -2,12 +2,22 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
+from unittest.mock import patch
+
+from django.core.cache.backends.locmem import LocMemCache
+
+from .throttles import LoginThrottle
+
 from .models import AdminAuditEvent, AuthSession, Role, User
 
 
 class AuthenticationTests(APITestCase):
 
     def setUp(self):
+
+        test_cache = LocMemCache("authentication-tests", {})
+        test_cache.clear()
+        self.enterContext(patch.object(LoginThrottle, "cache", test_cache))
         self.password = "TestPassword123!"
 
         self.user = User.objects.create_user(
@@ -432,4 +442,91 @@ class UserManagementTests(APITestCase):
             ).exists()
         )
 
-    
+    def test_users_pagination(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get(
+            self.users_url,
+            {"page_size": 1},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(response.data["count"], 2)
+
+        self.assertEqual(len(response.data["results"]), 1)
+
+        self.assertIsNotNone(response.data["next"])
+
+        self.assertIsNone(response.data["previous"])
+
+    def test_search_users_by_username(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get(
+            self.users_url,
+            {"search": "sales"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(response.data["count"], 1)
+
+        user = response.data["results"][0]
+
+        self.assertEqual(
+            user["username"],
+            self.sales.username,
+        )
+
+
+ 
+
+    def test_order_users_by_username(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get(
+            self.users_url,
+            {"ordering": "username"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        users = response.data["results"]
+
+        self.assertEqual(
+            users[0]["username"],
+            "manager_test",
+        )
+
+        self.assertEqual(
+            users[1]["username"],
+            "sales_test",
+        )
+
+
+
+class LoginThrottleTests(APITestCase):
+
+    def test_login_request_limit(self):
+        url = reverse("accounts:login")
+
+        data = {
+            "username": "unknown_user",
+            "password": "WrongPassword",
+        }
+
+        test_cache = LocMemCache("login-throttle-test", {})
+        test_cache.clear()
+
+        with (
+            patch.dict(LoginThrottle.THROTTLE_RATES, {"login": "2/minute"}),
+            patch.object(LoginThrottle, "cache", test_cache),
+        ):
+            first = self.client.post(url, data, format="json")
+            second = self.client.post(url, data, format="json")
+            third = self.client.post(url, data, format="json")
+
+        self.assertEqual(first.status_code, 400)
+        self.assertEqual(second.status_code, 400)
+        self.assertEqual(third.status_code, 429)

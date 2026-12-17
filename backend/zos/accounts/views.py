@@ -11,6 +11,9 @@ from .serializers import LoginSerializer, UserSerializer
 from .services import change_password, create_auth_session
 
 from rest_framework import status
+
+from rest_framework.filters import OrderingFilter, SearchFilter
+
 from rest_framework.exceptions import AuthenticationFailed
 
 from .cookies import clear_auth_cookies, set_auth_cookies
@@ -28,6 +31,14 @@ from .serializers import (
     UserSerializer,
 )
 
+from django.shortcuts import get_object_or_404
+from rest_framework import generics
+
+from .models import User
+from .permissions import HasChangedPassword, IsManager
+
+from .throttles import LoginThrottle
+
 from .serializers import (
     AdminUserSerializer,
     ChangePasswordSerializer,
@@ -37,17 +48,14 @@ from .serializers import (
     UserSerializer,
 )
 
-from django.shortcuts import get_object_or_404
-from rest_framework import generics
 
-from .models import User
-from .permissions import HasChangedPassword, IsManager
 
 from .user_services import (
     create_user_by_manager,
     reset_user_password,
     update_user_by_manager,
 )
+
 
 
 
@@ -81,6 +89,7 @@ class CsrfTokenView(APIView):
 class LoginView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [LoginThrottle]
 
     def post(self, request):
         serializer = LoginSerializer(
@@ -208,6 +217,19 @@ class UserListCreateView(generics.ListCreateAPIView):
         HasChangedPassword,
         IsManager,
     ]
+
+    filter_backends = [SearchFilter, OrderingFilter]
+
+    search_fields = ["username", "display_name"]
+
+    ordering_fields = [
+        "id",
+        "username",
+        "display_name",
+        "date_joined",
+    ]
+
+    ordering = ["-date_joined", "-id"]
 
     queryset = User.objects.order_by("-date_joined", "-id")
 

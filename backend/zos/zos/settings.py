@@ -148,6 +148,14 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
         "accounts.permissions.HasChangedPassword",
     ],
+
+    "DEFAULT_PAGINATION_CLASS": "zos.pagination.StandardPagination",
+
+    "DEFAULT_THROTTLE_RATES": {
+    "login": "20/minute",
+    },
+
+    "NUM_PROXIES": 0,
 }
 
 # Authentication

@@ -1,4 +1,4 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import BasePermission, IsAuthenticated
 
 from .models import Role
 
@@ -16,3 +16,6 @@ class IsManager(BasePermission):
             request.user.is_authenticated
             and request.user.role == Role.MANAGER
         )
+
+
+ManagerAccess = IsAuthenticated & HasChangedPassword & IsManager

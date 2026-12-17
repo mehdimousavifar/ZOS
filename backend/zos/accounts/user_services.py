@@ -1,10 +1,9 @@
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from .models import AdminAuditEvent, Role, User
-
+from .services import revoke_all_sessions
 
 
 def log_admin_action(actor, target, action):
@@ -100,11 +99,7 @@ def update_user_by_manager(actor, user_id, data):
     if role_changed or active_changed:
         user.auth_version += 1
 
-        user.auth_sessions.filter(
-            revoked_at__isnull=True,
-        ).update(
-            revoked_at=timezone.now(),
-        )
+        revoke_all_sessions(user)
 
     user.save(
         update_fields=[
@@ -173,11 +168,7 @@ def reset_user_password(actor, user_id, new_password):
         ]
     )
 
-    user.auth_sessions.filter(
-        revoked_at__isnull=True,
-    ).update(
-        revoked_at=timezone.now(),
-    )
+    revoke_all_sessions(user)
 
     log_admin_action(
         actor,

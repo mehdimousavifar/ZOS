@@ -65,7 +65,7 @@ from .schema import (
     MessageResponseSerializer,
 )
 
-
+from .permissions import ManagerAccess
 
 
 class MeView(APIView):
@@ -282,9 +282,7 @@ class ChangePasswordView(APIView):
 )
 class UserListCreateView(generics.ListCreateAPIView):
     permission_classes = [
-        IsAuthenticated,
-        HasChangedPassword,
-        IsManager,
+        ManagerAccess
     ]
 
     filter_backends = [SearchFilter, OrderingFilter]
@@ -327,9 +325,7 @@ class UserListCreateView(generics.ListCreateAPIView):
 )
 class UserDetailView(generics.RetrieveUpdateAPIView):
     permission_classes = [
-        IsAuthenticated,
-        HasChangedPassword,
-        IsManager,
+      ManagerAccess
     ]
 
     queryset = User.objects.all()
@@ -349,9 +345,7 @@ class UserDetailView(generics.RetrieveUpdateAPIView):
 
 class ResetPasswordView(APIView):
     permission_classes = [
-        IsAuthenticated,
-        HasChangedPassword,
-        IsManager,
+       ManagerAccess
     ]
     
     

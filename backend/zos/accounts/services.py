@@ -15,6 +15,14 @@ def hash_jti(jti: str) -> bytes:
     return hashlib.sha256(jti.encode()).digest()
 
 
+def revoke_all_sessions(user: User):
+    user.auth_sessions.filter(
+        revoked_at__isnull=True,
+    ).update(
+        revoked_at=django_timezone.now(),
+    )
+
+
 @transaction.atomic
 def create_auth_session(user: User):
     current_user = User.objects.select_for_update().get(pk=user.pk)
@@ -184,8 +192,4 @@ def change_password(user, new_password, session_id):
         ]
     )
 
-    current_user.auth_sessions.filter(
-        revoked_at__isnull=True,
-    ).update(
-        revoked_at=django_timezone.now(),
-    )
+    revoke_all_sessions(current_user)

@@ -34,7 +34,7 @@ from .serializers import (
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 
-from .models import User
+from .models import Role, User
 from .permissions import HasChangedPassword, IsManager
 
 from .throttles import LoginThrottle
